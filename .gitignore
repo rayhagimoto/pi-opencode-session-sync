@@ -11,3 +11,5 @@ opencode.jsonc
 opencode.json
 models.json
 shared-models.json
+
+.pi-opencode-session-sync/

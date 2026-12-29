@@ -19,8 +19,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-BACKUP_DIR = Path.home() / ".pi" / "opencode-bridge" / "catalog-backup"
-REGISTRY_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "pi-opencode-session-sync"
+
+def plugin_home() -> Path:
+    """All plugin-owned files live under $XDG_DATA_HOME/pi-opencode-session-sync
+    (fallback ~/.local/share/...), overridable with $PI_OPENCODE_HOME."""
+    if os.environ.get("PI_OPENCODE_HOME"):
+        return Path(os.environ["PI_OPENCODE_HOME"]).expanduser()
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "pi-opencode-session-sync"
+
+BACKUP_DIR = plugin_home() / "state" / "catalog-backup"
+REGISTRY_DIR = plugin_home()
 
 
 def pi_models() -> Path:

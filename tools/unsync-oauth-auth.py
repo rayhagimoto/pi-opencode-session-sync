@@ -32,8 +32,16 @@ def atomic_json(path, data):
     os.replace(tmp, path)
 
 
+
+def plugin_home() -> Path:
+    """All plugin-owned files live under $XDG_DATA_HOME/pi-opencode-session-sync
+    (fallback ~/.local/share/...), overridable with $PI_OPENCODE_HOME."""
+    if os.environ.get("PI_OPENCODE_HOME"):
+        return Path(os.environ["PI_OPENCODE_HOME"]).expanduser()
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "pi-opencode-session-sync"
+
 def main():
-    record_path = Path.home() / ".pi" / "opencode-bridge" / "oauth-sync.json"
+    record_path = plugin_home() / "state" / "oauth-sync.json"
     record = load(record_path)
     for provider, info in record.items():
         if not isinstance(info, dict):

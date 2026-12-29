@@ -33,9 +33,9 @@ if [ -z "$OC_DIR" ]; then
   else OC_DIR="$HOME/.config/opencode"; fi
 fi
 unset _oc_paths
-AGENTS_DIR="$HOME/.config/agents"
-XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-REGISTRY_DIR="$XDG_DATA_HOME/pi-opencode-session-sync"
+# All plugin-owned files live under $XDG_DATA_HOME/pi-opencode-session-sync (or $PI_OPENCODE_HOME).
+if [ -n "${PI_OPENCODE_HOME:-}" ]; then REGISTRY_DIR="${PI_OPENCODE_HOME/#\~/$HOME}"
+else XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"; REGISTRY_DIR="$XDG_DATA_HOME/pi-opencode-session-sync"; fi
 REGISTRY_FILE="$REGISTRY_DIR/models.json"
 LEGACY_REGISTRY="$HOME/.config/agents/shared-models.json"  # migration source only
 
@@ -115,7 +115,6 @@ do_check() {
     local src="${pair%%:*}" dst="${pair#*:}"
     if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ] && [ -e "$dst" ]; then echo "PASS: $dst -> repo"; else echo "FAIL: $dst is not a symlink to $src"; fail=1; fi
   done
-  [ -f "$AGENTS_DIR/generate-opencode-config.py" ] && echo "PASS: generator installed at $AGENTS_DIR/generate-opencode-config.py" || { echo "FAIL: generator missing"; fail=1; }
   if [ -f "$REGISTRY_FILE" ]; then
     python3 -c "import json; d=json.load(open('$REGISTRY_FILE')); assert 'providers' in d" && echo "PASS: registry $REGISTRY_FILE parses" || { echo "FAIL: registry does not parse / lacks providers"; fail=1; }
   else echo "FAIL: registry missing"; fail=1; fi
@@ -131,18 +130,7 @@ do_install() {
   install_link "$REPO_DIR/pi/extension/opencode-bridge.ts" "$PI_DIR/extensions/opencode-bridge.ts"
   install_link "$REPO_DIR/opencode/plugin/pi-live-bridge.js" "$OC_DIR/plugins/pi-live-bridge.js"
 
-  # Generator: copy (not symlink) — it is a standalone tool run from ~/.config/agents;
-  # a copy keeps it runnable even if the repo is moved, and diffing against the repo
-  # copy is how upgrades are detected. Symlinking would also work; copy chosen for portability.
-  mkdir -p "$AGENTS_DIR"
-  if cmp -s "$REPO_DIR/tools/generate-opencode-config.py" "$AGENTS_DIR/generate-opencode-config.py" 2>/dev/null; then
-    echo "OK: generator already up to date"
-  else
-    [ -f "$AGENTS_DIR/generate-opencode-config.py" ] && cp -p "$AGENTS_DIR/generate-opencode-config.py" "$AGENTS_DIR/generate-opencode-config.py.bak.$(date +%Y%m%d)"
-    cp -p "$REPO_DIR/tools/generate-opencode-config.py" "$AGENTS_DIR/generate-opencode-config.py"
-    echo "Installed generator to $AGENTS_DIR/generate-opencode-config.py"
-  fi
-
+  # Generator lives in the repo ($REPO_DIR/tools/); no separate copy is installed.
   # Migrate a legacy registry only when the new path is absent; move (not copy),
   # leaving a .bak copy of the legacy file for safety.
   if [ ! -f "$REGISTRY_FILE" ] && [ -f "$LEGACY_REGISTRY" ]; then
@@ -233,12 +221,9 @@ do_uninstall() {
   [ "${2:-}" = "--purge" ] && purge=1
   remove_link_restore_backup "$REPO_DIR/pi/extension/opencode-bridge.ts" "$PI_DIR/extensions/opencode-bridge.ts"
   remove_link_restore_backup "$REPO_DIR/opencode/plugin/pi-live-bridge.js" "$OC_DIR/plugins/pi-live-bridge.js"
-  if [ -f "$REPO_DIR/tools/unsync-oauth-auth.py" ] && [ -f "$HOME/.pi/opencode-bridge/oauth-sync.json" ]; then
+  if [ -f "$REPO_DIR/tools/unsync-oauth-auth.py" ] && [ -f "$REGISTRY_DIR/state/oauth-sync.json" ]; then
     python3 "$REPO_DIR/tools/unsync-oauth-auth.py" || echo "WARNING: OAuth unsync failed; see tools/unsync-oauth-auth.py"
   else echo "OK: no OAuth sync provenance to reverse"; fi
-  if [ -f "$AGENTS_DIR/generate-opencode-config.py" ]; then
-    rm -f "$AGENTS_DIR/generate-opencode-config.py"; echo "Removed $AGENTS_DIR/generate-opencode-config.py"
-  else echo "OK: generator already absent"; fi
   python3 "$REPO_DIR/tools/manage-catalogs.py" --restore || warn "catalog restore failed; run it manually: python3 $REPO_DIR/tools/manage-catalogs.py --restore"
   echo "Uninstall removes the plugin registry and reinstates your previous Pi/OpenCode catalogs. The repo at $REPO_DIR was not deleted."
   echo

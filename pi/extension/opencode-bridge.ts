@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -10,13 +10,19 @@ import { promisify } from "node:util";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 
 const run = promisify(execFile);
-const stateDir = join(homedir(), ".pi", "opencode-bridge");
+// All plugin-owned files live under one home: $XDG_DATA_HOME/pi-opencode-session-sync
+// (fallback ~/.local/share/...), overridable with $PI_OPENCODE_HOME. Host files
+// (Pi models.json/auth.json, opencode.jsonc) are edited in place.
+const pluginHome = process.env.PI_OPENCODE_HOME
+	? process.env.PI_OPENCODE_HOME.replace(/^~\//, homedir() + "/")
+	: join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pi-opencode-session-sync");
+const stateDir = join(pluginHome, "state");
 const claimType = "opencode-bridge:received-v1";
 const originType = "opencode-bridge:phone-v2";
 const mapType = "opencode-bridge:sync-v2";
 const seedKey = "pi.live-bridge.seed";
 const maxRequest = 64 * 1024;
-const registryFile = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pi-opencode-session-sync", "models.json");
+const registryFile = join(pluginHome, "models.json");
 type NativeModel = { providerID: string; id: string };
 type PiModelKey = { provider: string; id: string };
 type Json = Record<string, unknown>;
@@ -26,6 +32,23 @@ const providerFields = ["baseUrl", "api", "apiKey", "authHeader", "compat", "nam
 
 function object(value: unknown): value is Json {
 	return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+let legacyMigrated = false;
+async function migrateLegacyHome(): Promise<void> {
+	if (legacyMigrated) return; legacyMigrated = true;
+	const move = async (from: string, to: string) => {
+		try { if ((await stat(to)).isFile()) return; } catch { /* absent: migrate */ }
+		try { await mkdir(join(to, ".."), { recursive: true, mode: 0o700 }); await copyFile(from, to); await unlink(from); }
+		catch { /* old location gone / unreadable: start fresh */ }
+	};
+	const legacyState = join(homedir(), ".pi", "opencode-bridge");
+	if (legacyState !== stateDir) {
+		await move(join(legacyState, "oauth-sync.json"), join(stateDir, "oauth-sync.json"));
+		for (const name of ["pi-models.json", "opencode.jsonc"]) {
+			try { await mkdir(join(catalogBackupDir, ".."), { recursive: true, mode: 0o700 }); await copyFile(join(legacyState, "catalog-backup", name), join(catalogBackupDir, name)); await unlink(join(legacyState, "catalog-backup", name)); } catch { /* none */ }
+		}
+	}
 }
 
 async function readRegistry(path: string): Promise<Registry> {
@@ -106,6 +129,7 @@ async function writePiModels(registry: Registry): Promise<void> {
 }
 
 async function loadSharedModels(ctx: ExtensionContext): Promise<Registry> {
+	await migrateLegacyHome();
 	const registry = await withRegistry(async (registry) => { await writePiModels(registry); return registry; });
 	await ctx.modelRegistry.refresh();
 	return registry;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate opencode.jsonc provider blocks from $XDG_DATA_HOME/pi-opencode-session-sync/models.json (default ~/.local/share/pi-opencode-session-sync/models.json).
+"""Generate opencode.jsonc provider blocks from the plugin registry (<plugin folder>/.pi-opencode-session-sync/models.json, or $PI_OPENCODE_HOME/models.json).
 
 Target config directory: `opencode debug paths` (config line) when the
 executable is available, else $OPENCODE_CONFIG_DIR, then
@@ -22,7 +22,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-REGISTRY = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "pi-opencode-session-sync" / "models.json"
+
+def plugin_home() -> Path:
+    """All plugin-owned files live under $XDG_DATA_HOME/pi-opencode-session-sync
+    (fallback ~/.local/share/...), overridable with $PI_OPENCODE_HOME."""
+    if os.environ.get("PI_OPENCODE_HOME"):
+        return Path(os.environ["PI_OPENCODE_HOME"]).expanduser()
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "pi-opencode-session-sync"
+
+REGISTRY = plugin_home() / "models.json"
 
 
 def _resolve_oc_config_dir() -> Path:

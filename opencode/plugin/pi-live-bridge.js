@@ -1,11 +1,17 @@
 import { open, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { Plugin } from "@opencode/plugin";
 
-const directory = join(homedir(), ".pi", "opencode-bridge");
-const registryPath = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pi-opencode-session-sync", "models.json");
+// Plugin-owned files live under $XDG_DATA_HOME/pi-opencode-session-sync
+// (fallback ~/.local/share/...), overridable with $PI_OPENCODE_HOME.
+const pluginHome = process.env.PI_OPENCODE_HOME
+	? process.env.PI_OPENCODE_HOME.replace(/^~\//, homedir() + "/")
+	: join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pi-opencode-session-sync");
+const directory = join(pluginHome, "state");
+const registryPath = join(pluginHome, "models.json");
 const isPiSession = (id) => typeof id === "string" && id.startsWith("ses_pi_");
 
 async function route(id) {
@@ -31,7 +37,7 @@ async function route(id) {
 // The @opencode-ai/plugin request-hook context exposes event.model
 // {providerID, id} only -- no provider definition (baseUrl/api/apiKey/limits).
 // So the definition Pi needs when the model is unknown to it is resolved
-// here from the shared registry ($XDG_DATA_HOME/pi-opencode-session-sync/models.json, default ~/.local/share/pi-opencode-session-sync/models.json), which
+// here from the shared registry ($XDG_DATA_HOME/pi-opencode-session-sync/models.json, or $PI_OPENCODE_HOME/models.json), which
 // is the config source of truth. If the registry is unreadable or lacks the
 // provider, providerDef is omitted and only provider+modelId are forwarded.
 let registryCache;
@@ -88,7 +94,7 @@ export default Plugin.define({
 			event.decision = { retry: false };
 		});
 		await ctx.session.hook("http.request", async (event) => {
-			// Pi sessions now run on a real provider from the XDG registry, so
+			// Pi sessions now run on a real provider from the plugin registry, so
 			// no dummy baseURL/pi-live-bridge provider is registered. Routing is
 			// keyed solely on the ses_pi_* session id: only those requests are
 			// rewritten to the loopback Pi server; all others pass through.
