@@ -419,7 +419,7 @@ async function seed(pub: Publication, model: NativeModel | undefined, signal: Ab
 		validateNative(pub, snapshot.info);
 		if (snapshot.info.metadata?.[seedKey] === 2) return snapshot;
 	}
-	if (!model) throw new Error(`Pi model ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "(none selected)"} is not in the shared registry ($XDG_DATA_HOME/pi-opencode-session-sync/models.json), so it cannot be routed from OpenCode. Select a shared model with /model (e.g. cheetah/default) and send another message.`);
+	if (!model) throw new Error(`Pi model ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "(none selected)"} is marked piOnly in the shared registry, so OpenCode cannot route it. Select another model with /model and send another message.`);
 	const branch = ctx.sessionManager.getBranch();
 	const groups = turnGroups(pub, branch);
 	if (!ctx.isIdle()) groups.pop();
@@ -608,9 +608,8 @@ export default function (pi: ExtensionAPI): void {
 				// A real provider must never receive mirror prompts as live inference.
 				if (!checkedWriter) {
 					const model = snapshot.info.model;
-					if (!model || !registered(await readRegistry(registryFile), { provider: model.providerID, id: model.id })) {
-						throw new Error("OpenCode has no shared model selected. Terminal sync is paused.");
-					}
+					if (!model) throw new Error("OpenCode has no model selected. Terminal sync is paused.");
+					await checkModel(pub.context, model, signal);
 					await checkPlugin(pub.context, signal);
 					checkedWriter = true;
 				}
@@ -654,7 +653,7 @@ export default function (pi: ExtensionAPI): void {
 		const signal = pub.controller.signal;
 		pub.modelUpdate = (pub.modelUpdate ?? Promise.resolve()).then(async () => {
 			const registry = await readRegistry(registryFile);
-			if (!registered(registry, selected) || registry.providers[selected.provider].piOnly === true) return;
+			if (registered(registry, selected) && registry.providers[selected.provider].piOnly === true) return;
 			const model = nativeModel(selected);
 			await checkModel(pub.context, model, signal);
 			await api(pub.context, signal, "POST", `/api/session/${pub.id}/model`, { model });
@@ -816,8 +815,17 @@ export default function (pi: ExtensionAPI): void {
 			const route: Route = { version: 1, id, port: address.port, token, pid: process.pid, phase: "seeding" };
 			await claimFile(file, route);
 			await checkPlugin(ctx, signal);
-			const model = ctx.model && registered(registry, ctx.model) && registry.providers[ctx.model.provider].piOnly !== true ? nativeModel(ctx.model) : undefined;
-			if (model) await checkModel(ctx, model, signal);
+			// Any Pi model OpenCode lists is publishable (shared-registry models and
+			// OpenCode-authenticated built-ins like openai-codex). Only piOnly
+			// registry models are excluded: OpenCode cannot route them by design.
+			const piOnly = ctx.model && registered(registry, ctx.model) && registry.providers[ctx.model.provider].piOnly === true;
+			const model = ctx.model && !piOnly ? nativeModel(ctx.model) : undefined;
+			if (model) {
+				try { await checkModel(ctx, model, signal); }
+				catch {
+					throw new Error(`OpenCode does not list ${model.providerID}/${model.id} yet. Authenticate it in OpenCode first (e.g. \`opencode auth login\` for that provider), or select a shared-registry model with /model.`);
+				}
+			}
 			const snapshot = await seed(publication, model, signal);
 			if (model && (snapshot.info.model?.providerID !== model.providerID || snapshot.info.model.id !== model.id)) {
 				await api(ctx, signal, "POST", `/api/session/${id}/model`, { model });
