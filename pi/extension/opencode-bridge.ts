@@ -550,7 +550,7 @@ export default function (pi: ExtensionAPI): void {
 				// Package install (e.g. ~/.pi/agent/npm/node_modules/...): no git
 				// checkout to compare. Package managers handle freshness, so just
 				// point at their update commands.
-				ctx.ui.notify("pi-opencode-bridge is installed as a package. Update with: pi update --extensions  and  opencode plugin update", "info");
+				ctx.ui.notify("pi-opencode-session-sync is installed as a package. Update with: pi update --extensions  and  opencode plugin update", "info");
 				return;
 			}
 			await git(["fetch", "--quiet", "origin", "main"]); // ref-only fetch; --dry-run would not update origin/main
