@@ -41,23 +41,49 @@ async function route(id) {
 // is the config source of truth. If the registry is unreadable or lacks the
 // provider, providerDef is omitted and only provider+modelId are forwarded.
 let registryCache;
+let zenCache; // { at, models } -- OpenCode Zen built-ins (provider "opencode")
 async function providerDef(providerID, modelID) {
 	// OpenCode's "openai" integration is Pi's "openai-codex" provider.
 	const piProviderID = providerID === "openai" ? "openai-codex" : providerID;
 	try {
 		if (!registryCache) registryCache = JSON.parse(await readFile(registryPath, "utf8"));
 		const provider = registryCache?.providers?.[piProviderID];
-		if (!provider) return undefined;
-		const model = provider.models?.find((m) => m.id === modelID || m.wireId === modelID);
-		if (!model) return undefined;
-		return {
-			provider: piProviderID, modelID, wireId: model.wireId ?? model.id,
-			baseUrl: provider.baseUrl, api: provider.api ?? "openai-completions",
-			apiKey: provider.apiKey, authHeader: provider.authHeader ?? false,
-			compat: provider.compat, contextWindow: model.contextWindow,
-			maxTokens: model.maxTokens, input: model.input,
-		};
-	} catch { return undefined; }
+		if (provider) {
+			const model = provider.models?.find((m) => m.id === modelID || m.wireId === modelID);
+			if (!model) return undefined;
+			return {
+				provider: piProviderID, modelID, wireId: model.wireId ?? model.id,
+				baseUrl: provider.baseUrl, api: provider.api ?? "openai-completions",
+				apiKey: provider.apiKey, authHeader: provider.authHeader ?? false,
+				compat: provider.compat, contextWindow: model.contextWindow,
+				maxTokens: model.maxTokens, input: model.input,
+			};
+		}
+	} catch { /* fall through to Zen built-ins */ }
+	// OpenCode's built-in "opencode" provider is Zen (https://opencode.ai/zen/v1).
+	// Free Zen models need no key, so Pi can use them directly once it has the
+	// endpoint and limits -- synthesize the definition from Zen's model list.
+	if (providerID === "opencode") {
+		try {
+			if (!zenCache || Date.now() - zenCache.at > 5 * 60_000) {
+				const res = await fetch("https://opencode.ai/zen/v1/models", { signal: AbortSignal.timeout(10_000) });
+				if (!res.ok) return undefined;
+				zenCache = { at: Date.now(), models: (await res.json()).data ?? [] };
+			}
+			const m = zenCache.models.find((x) => x.id === modelID);
+			if (!m || typeof m.limit?.context !== "number" || typeof m.limit?.output !== "number") return undefined;
+			return {
+				provider: piProviderID, modelID, wireId: modelID,
+				baseUrl: "https://opencode.ai/zen/v1", api: "openai-completions",
+				apiKey: "opencode-zen", authHeader: false,
+				name: m.name ?? modelID, contextWindow: m.limit.context,
+				maxTokens: m.limit.output,
+				input: m.modalities?.input?.includes("image") ? ["text", "image"] : ["text"],
+				reasoning: m.capabilities?.reasoning?.supported === true,
+			};
+		} catch { return undefined; }
+	}
+	return undefined;
 }
 
 export default Plugin.define({
