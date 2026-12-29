@@ -12,9 +12,9 @@ cd pi-opencode-session-sync
 
 Then, manually: run `/reload` in Pi and restart the OpenCode service.
 
-`./install.sh --update` updates from git; `./install.sh --uninstall` removes the symlinks (add `--purge` to also delete your registry).
+`./install.sh --update` updates from git; `./install.sh --uninstall` removes the symlinks, restores your previous catalogs, and removes the plugin home.
 
-Package installs (`pi install npm:pi-opencode-session-sync`, `opencode plugin add pi-opencode-session-sync`) are planned once the package is published.
+The same package installs via `pi install npm:pi-opencode-session-sync@alpha` and `opencode plugin add pi-opencode-session-sync@alpha` (update with `pi update --extensions` and `opencode plugin update`).
 
 ## Features
 
@@ -27,4 +27,17 @@ Package installs (`pi install npm:pi-opencode-session-sync`, `opencode plugin ad
 
 ## How it works
 
-One registry file, `$XDG_DATA_HOME/pi-opencode-session-sync/models.json` (default `~/.local/share/pi-opencode-session-sync/models.json`), is the source of truth for providers and models. The Pi extension generates `~/.pi/agent/models.json` from it and serves a loopback server; the OpenCode plugin forwards `{provider, modelId}` requests to that server, and Pi resolves the model via `modelRegistry` and switches with `pi.setModel`. Terminal turns sync at `agent_settled`. A generator (`tools/generate-opencode-config.py`) rewrites only the `providers` block of `~/.config/opencode/opencode.jsonc` (target dir discovered via `opencode debug paths`, falling back to `$OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then `~/.config/opencode`; Pi's dir via `PI_CODING_AGENT_DIR` else `~/.pi/agent`) from the same registry.
+All plugin-owned files live under one home: `$XDG_DATA_HOME/pi-opencode-session-sync` (default `~/.local/share/pi-opencode-session-sync`), overridable with `$PI_OPENCODE_HOME`:
+
+```
+$XDG_DATA_HOME/pi-opencode-session-sync/
+├── models.json        the shared registry: the source of truth for providers and models
+└── state/
+    ├── <session>.json         live loopback route files (ephemeral)
+    ├── oauth-sync.json        provenance for the OAuth sync below
+    └── catalog-backup/        your previous Pi models.json and opencode.jsonc, preserved verbatim
+```
+
+The registry's `models.json` drives both harnesses. On first publish, the Pi extension preserves Pi's previous `~/.pi/agent/models.json` in `state/catalog-backup/`, then switches Pi to a registry-only catalog; `tools/generate-opencode-config.py` does the same for OpenCode, rewriting only the `providers` block of `opencode.jsonc` (target dir discovered via `opencode debug paths`, falling back to `$OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then `~/.config/opencode`; Pi's dir via `PI_CODING_AGENT_DIR` else `~/.pi/agent`). Your old catalogs stay backed up, just unused. Uninstalling (`./install.sh --uninstall`, or `tools/manage-catalogs.py --restore`) restores both originals byte-for-byte and removes the plugin home.
+
+The Pi extension serves a loopback server; the OpenCode plugin forwards `{provider, modelId}` requests to it, and Pi resolves the model via `modelRegistry` and switches with `pi.setModel`. Terminal turns sync at `agent_settled`. Codex/Claude OAuth logins sync both ways too: Pi and OpenCode store OAuth entries in the same shape, so the newer login tops up the other side, and `state/oauth-sync.json` records what the bridge created so uninstall can remove only that.
