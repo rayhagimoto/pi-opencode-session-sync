@@ -1,0 +1,13 @@
+*.bak.*
+*.log
+.DS_Store
+.env
+*.env
+*.pem
+*.key
+id_*
+*.tgz
+opencode.jsonc
+opencode.json
+models.json
+shared-models.json
