@@ -419,7 +419,7 @@ async function seed(pub: Publication, model: NativeModel | undefined, signal: Ab
 		validateNative(pub, snapshot.info);
 		if (snapshot.info.metadata?.[seedKey] === 2) return snapshot;
 	}
-	if (!model) throw new Error("Select a shared model in Pi before publishing this session for the first time.");
+	if (!model) throw new Error(`Pi model ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "(none selected)"} is not in the shared registry ($XDG_DATA_HOME/pi-opencode-session-sync/models.json), so it cannot be routed from OpenCode. Select a shared model with /model (e.g. cheetah/default) and send another message.`);
 	const branch = ctx.sessionManager.getBranch();
 	const groups = turnGroups(pub, branch);
 	if (!ctx.isIdle()) groups.pop();
