@@ -60,7 +60,8 @@ python3 -c "import json; assert json.load(open('$SCRATCH/.local/share/pi-opencod
 grep -q 'user-original-pi-extension' "$PI_CODING_AGENT_DIR/extensions/opencode-bridge.ts" 2>/dev/null && pass "uninstall restored .bak backup" || bad "backup not restored"
 [ ! -L "$OPENCODE_CONFIG_DIR/plugins/pi-live-bridge.js" ] && [ ! -e "$OPENCODE_CONFIG_DIR/plugins/pi-live-bridge.js" ] && pass "uninstall removed plugin symlink" || bad "plugin symlink remains"
 [ ! -f "$SCRATCH/.config/agents/generate-opencode-config.py" ] && pass "uninstall removed generator copy" || bad "generator remains"
-[ -f "$SCRATCH/.local/share/pi-opencode-session-sync/models.json" ] && pass "uninstall kept user registry by default" || bad "registry wrongly removed"
+[ ! -e "$SCRATCH/.local/share/pi-opencode-session-sync" ] && pass "uninstall removed plugin registry" || bad "registry wrongly kept"
+[ ! -e "$SCRATCH/.pi/opencode-bridge/catalog-backup" ] && pass "uninstall removed catalog snapshots" || bad "catalog snapshots kept"
 "$REPO_DIR/install.sh" --uninstall >/dev/null 2>&1 && pass "--uninstall idempotent (second run OK)" || bad "--uninstall not idempotent"
 "$REPO_DIR/install.sh" --check-updates >/dev/null 2>&1 && pass "--check-updates runs (no-remote tolerated)" || bad "--check-updates failed"
 # --- fake opencode shim: config dir discovered from `debug paths`, not defaults ---
