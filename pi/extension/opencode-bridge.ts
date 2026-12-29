@@ -741,9 +741,18 @@ export default function (pi: ExtensionAPI): void {
 			clearTimeout(turn.admission);
 		}
 	});
-	pi.on("agent_settled", ({ aborted }) => {
+	let lastAutoPublishAttempt = 0;
+	pi.on("agent_settled", ({ aborted }, ctx) => {
 		const publication = live;
 		const turn = publication?.turn;
+		// A fresh session has no file at session_start, so publish returned silently.
+		// Retry once the first turn has settled: the session file is saved by then,
+		// and startPublication seeds the full history (including that first turn).
+		if (!publication && !publishing && Date.now() - lastAutoPublishAttempt > 30_000) {
+			lastAutoPublishAttempt = Date.now();
+			void publish(ctx);
+			return;
+		}
 		if (!publication) return;
 		const settled = turnGroups(publication);
 		const last = settled.at(-1);

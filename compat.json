@@ -1,5 +1,5 @@
 {
-  "bridge": "0.1.0-alpha.2",
+  "bridge": "0.1.0-alpha.3",
   "tested": {
     "pi": [
       "1.12.0"
