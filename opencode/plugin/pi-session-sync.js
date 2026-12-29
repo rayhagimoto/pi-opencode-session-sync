@@ -61,7 +61,7 @@ async function providerDef(providerID, modelID) {
 }
 
 export default Plugin.define({
-	id: "pi.session-sync",
+	id: "pi-opencode-session-sync",
 	async setup(ctx) {
 		const pending = new Map();
 		await ctx.session.hook("prompt", async (event) => {
@@ -69,7 +69,7 @@ export default Plugin.define({
 			const target = await route(event.sessionID);
 			if (target.phase === "seeding") throw new Error("Pi history is syncing. Wait a moment and send again.");
 			const { text, files, agents, skills } = event.prompt;
-			event.metadata = { ...event.metadata, "pi.session-sync": {
+			event.metadata = { ...event.metadata, "pi-opencode-session-sync": {
 				id: event.messageID, text, hasAttachments: !!(files?.length || agents?.length || skills?.length),
 				writer: event.messageID.startsWith("msg_pi_") && event.metadata?.["pi.sync.writer"] === true,
 			} };
@@ -80,7 +80,7 @@ export default Plugin.define({
 			for (const tool of Object.keys(event.tools)) delete event.tools[tool];
 			const message = event.messages.findLast((entry) => entry.role === "user");
 			pending.delete(event.sessionID);
-			const input = message?.metadata?.["pi.session-sync"] ?? message?.metadata?.["pi.live-bridge"];
+			const input = message?.metadata?.["pi-opencode-session-sync"] ?? message?.metadata?.["pi.session-sync"] ?? message?.metadata?.["pi.live-bridge"];
 			if (input) pending.set(event.sessionID, input);
 		});
 		await ctx.session.hook("title", (event) => {

@@ -372,7 +372,7 @@ function exportSession(pub: Publication, signal = pub.controller.signal): Promis
 async function checkPlugin(ctx: ExtensionContext, signal: AbortSignal): Promise<void> {
 	const query = new URLSearchParams({ "location[directory]": ctx.cwd });
 	const plugins = await api<{ id: string; state?: { status?: string } }[]>(ctx, signal, "GET", `/api/plugin?${query}`);
-	if (!plugins?.some((plugin) => (plugin.id === "pi.session-sync" || plugin.id === "pi.live-bridge") && plugin.state?.status === "active")) {
+	if (!plugins?.some((plugin) => (plugin.id === "pi-opencode-session-sync" || plugin.id === "pi.session-sync" || plugin.id === "pi.live-bridge") && plugin.state?.status === "active")) {
 		throw new Error("The OpenCode session routing plugin is not active.");
 	}
 }
@@ -487,7 +487,7 @@ function convert(session: string, message: PiText, model: NativeModel): NativeMe
 
 function validateNative(pub: Publication, info: NativeInfo): void {
 	// OpenCode may replace the selected model when the session-sync catalogue is offline.
-	if (info.id !== pub.id || (info.metadata?.["pi.live-bridge"] !== 1 && info.metadata?.["pi.session-sync"] !== 1)) {
+	if (info.id !== pub.id || (info.metadata?.["pi-opencode-session-sync"] !== 1 && info.metadata?.["pi.session-sync"] !== 1 && info.metadata?.["pi.live-bridge"] !== 1)) {
 		throw new Error("The native session is not owned by Pi session-sync. It was not changed.");
 	}
 }
@@ -528,7 +528,7 @@ async function seed(pub: Publication, model: NativeModel | undefined, signal: Ab
 	const time = Number.isFinite(created) ? created : Date.now();
 	const info: NativeInfo = {
 		...backup?.info, id, projectID: backup?.info.projectID ?? "pi", title: backup?.info.title ?? `[Pi] ${ctx.sessionManager.getSessionName() || basename(ctx.cwd) || "Session"}`,
-		location: { directory: ctx.cwd }, model, metadata: { ...backup?.info.metadata, "pi.session-sync": 1, "pi.live-bridge": 1, [seedKey]: 2 },
+		location: { directory: ctx.cwd }, model, metadata: { ...backup?.info.metadata, "pi-opencode-session-sync": 1, "pi.session-sync": 1, "pi.live-bridge": 1, [seedKey]: 2 },
 		time: { created: time, updated: history.at(-1)?.timestamp ?? time }, permissions, cost: 0, tokens: zeros,
 	};
 	if (snapshot) {
