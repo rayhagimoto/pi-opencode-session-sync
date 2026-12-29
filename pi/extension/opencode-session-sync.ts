@@ -901,10 +901,10 @@ export default function (pi: ExtensionAPI): void {
 			const piOnly = ctx.model && registered(registry, ctx.model) && registry.providers[ctx.model.provider].piOnly === true;
 			const model = ctx.model && !piOnly ? nativeModel(ctx.model) : undefined;
 			if (model) {
-				await syncOAuthAuth(); // top up the side holding the older/absent Codex/Claude login
+				await syncOAuthAuth(); // import Pi's Codex login into OpenCode if newer
 				try { await checkModel(ctx, model, signal); }
 				catch {
-					throw new Error(`OpenCode does not list ${model.providerID}/${model.id} yet. Log in on either side (e.g. \`opencode auth login\` or Pi \`/login\`) and send another message - the bridge syncs it both ways.`);
+					throw new Error(`OpenCode does not list ${model.providerID}/${model.id} yet. Log in to Codex in Pi (\`/login\`) and send another message - session-sync imports it into OpenCode.`);
 				}
 			}
 			const snapshot = await seed(publication, model, signal);
