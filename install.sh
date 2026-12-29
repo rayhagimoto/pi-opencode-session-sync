@@ -161,6 +161,8 @@ do_install() {
     echo "OK: registry already exists, left untouched"
   fi
 
+  python3 "$REPO_DIR/tools/manage-catalogs.py" --takeover || warn "catalog takeover failed; run it manually: python3 $REPO_DIR/tools/manage-catalogs.py --takeover"
+
   echo
   echo "Install complete. Manual steps (NOT done automatically):"
   echo "  1. In Pi: run /reload"
@@ -237,14 +239,8 @@ do_uninstall() {
   if [ -f "$AGENTS_DIR/generate-opencode-config.py" ]; then
     rm -f "$AGENTS_DIR/generate-opencode-config.py"; echo "Removed $AGENTS_DIR/generate-opencode-config.py"
   else echo "OK: generator already absent"; fi
-  if [ "$purge" -eq 1 ]; then
-    if [ -f "$REGISTRY_FILE" ]; then
-      echo "WARNING: --purge will delete your user registry $REGISTRY_FILE"
-      rm -f "$REGISTRY_FILE"; echo "Removed registry $REGISTRY_FILE"
-    else echo "OK: registry already absent"; fi
-  else
-    echo "Kept user registry $REGISTRY_FILE (pass --purge to remove it). The repo at $REPO_DIR was not deleted."
-  fi
+  python3 "$REPO_DIR/tools/manage-catalogs.py" --restore || warn "catalog restore failed; run it manually: python3 $REPO_DIR/tools/manage-catalogs.py --restore"
+  echo "Uninstall removes the plugin registry and reinstates your previous Pi/OpenCode catalogs. The repo at $REPO_DIR was not deleted."
   echo
   echo "Uninstall complete. Manual steps (NOT done automatically):"
   echo "  1. In Pi: run /reload (so the extension unloads)"

@@ -82,12 +82,26 @@ function nativeModel(model: PiModelKey): NativeModel {
 	return { providerID: model.provider, id: model.id };
 }
 
+const catalogBackupDir = join(stateDir, "catalog-backup");
+
+// Takeover: on first use, preserve Pi's previous models.json verbatim, then
+// switch Pi to the plugin registry only (previous providers stay backed up,
+// unused). tools/manage-catalogs.py --restore puts the original back.
+async function backupPiCatalog(path: string): Promise<void> {
+	const backup = join(catalogBackupDir, "pi-models.json");
+	try {
+		await mkdir(catalogBackupDir, { recursive: true, mode: 0o700 });
+		await link(path, backup); // wx: only the first takeover snapshots
+	} catch { /* already snapshotted, or no previous catalog */ }
+}
+
 async function writePiModels(registry: Registry): Promise<void> {
 	if (!Object.keys(registry.providers).length) return;
 	const path = join(getAgentDir(), "models.json");
+	await backupPiCatalog(path);
 	const existing = await readRegistry(path);
 	const overrides = Object.fromEntries(Object.entries(registry.providers).filter(([, entry]) => entry.opencodeOnly !== true).map(([name, entry]) => [name, piProvider(entry)]));
-	const next = { ...existing, providers: { ...existing.providers, ...overrides } };
+	const next = { ...existing, providers: overrides }; // registry only; previous providers are in the backup
 	if (JSON.stringify(next) !== JSON.stringify(existing)) await atomicJson(path, next);
 }
 
