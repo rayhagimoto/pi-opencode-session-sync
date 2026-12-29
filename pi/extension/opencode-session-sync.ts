@@ -230,7 +230,7 @@ function stream(res: ServerResponse): void {
 function sendAnswer(res: ServerResponse, id: string, answer: Answer, modelId: string): void {
 	if (res.destroyed || res.writableEnded) return;
 	if (answer.error) {
-		res.end(`data: ${JSON.stringify({ error: { message: answer.text, type: "pi_bridge_error" } })}\n\ndata: [DONE]\n\n`);
+		res.end(`data: ${JSON.stringify({ error: { message: answer.text, type: "pi_session_sync_error" } })}\n\ndata: [DONE]\n\n`);
 		return;
 	}
 	const chunk = (delta: object, finish_reason: string | null) => `data: ${JSON.stringify({
@@ -268,7 +268,7 @@ async function readPrompt(req: IncomingMessage): Promise<{ id: string; text: str
 	for await (const chunk of req) {
 		const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
 		size += bytes.length;
-		if (size > maxRequest) throw new Error("Prompt exceeds the bridge limit");
+		if (size > maxRequest) throw new Error("Prompt exceeds the session-sync limit");
 		buffers.push(bytes);
 	}
 	const value = JSON.parse(Buffer.concat(buffers).toString("utf8"));
@@ -287,7 +287,7 @@ type Route = { version: number; id: string; port: number; token: string; pid: nu
 async function claimFile(file: string, route: Route): Promise<void> {
 	await mkdir(stateDir, { recursive: true, mode: 0o700 });
 	const state = await lstat(stateDir);
-	if (!state.isDirectory() || state.uid !== process.getuid?.() || state.mode & 0o077) throw new Error("Bridge route directory is not private");
+	if (!state.isDirectory() || state.uid !== process.getuid?.() || state.mode & 0o077) throw new Error("Session-sync route directory is not private");
 	const temporary = `${file}.${route.token.slice(0, 16)}.tmp`;
 	await writeFile(temporary, JSON.stringify(route), { mode: 0o600, flag: "wx" });
 	try {
@@ -296,7 +296,7 @@ async function claimFile(file: string, route: Route): Promise<void> {
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			const prior = JSON.parse(await readFile(file, "utf8"));
-			if (!Number.isInteger(prior?.pid) || prior.pid < 1) throw new Error("Invalid existing bridge route");
+			if (!Number.isInteger(prior?.pid) || prior.pid < 1) throw new Error("Invalid existing session-sync route");
 			try {
 				process.kill(prior.pid, 0);
 				throw new AlreadyPublished();
@@ -304,7 +304,7 @@ async function claimFile(file: string, route: Route): Promise<void> {
 				if ((check as NodeJS.ErrnoException).code !== "ESRCH") throw check;
 			}
 			// A dead publisher cannot serve this route. Only replace the same file we inspected.
-			if ((await readFile(file, "utf8")) !== JSON.stringify(prior)) throw new Error("The bridge route changed; retry publishing");
+			if ((await readFile(file, "utf8")) !== JSON.stringify(prior)) throw new Error("The session-sync route changed; retry publishing");
 			await unlink(file);
 			await link(temporary, file);
 		}
@@ -361,7 +361,7 @@ async function api<T>(ctx: ExtensionContext, signal: AbortSignal, method: string
 				if (JSON.parse(cli.stdout ?? "")._tag === "SessionNotFoundError") return undefined;
 			} catch { /* A generic 404 isn't proof that the session is missing. */ }
 		}
-		throw new Error("OpenCode did not accept the sync request. Check that its service and Pi Live Bridge plugin are available.");
+		throw new Error("OpenCode did not accept the sync request. Check that its service and Pi session-sync plugin are available.");
 	}
 }
 
@@ -372,7 +372,7 @@ function exportSession(pub: Publication, signal = pub.controller.signal): Promis
 async function checkPlugin(ctx: ExtensionContext, signal: AbortSignal): Promise<void> {
 	const query = new URLSearchParams({ "location[directory]": ctx.cwd });
 	const plugins = await api<{ id: string; state?: { status?: string } }[]>(ctx, signal, "GET", `/api/plugin?${query}`);
-	if (!plugins?.some((plugin) => plugin.id === "pi.live-bridge" && plugin.state?.status === "active")) {
+	if (!plugins?.some((plugin) => (plugin.id === "pi.session-sync" || plugin.id === "pi.live-bridge") && plugin.state?.status === "active")) {
 		throw new Error("The OpenCode session routing plugin is not active.");
 	}
 }
@@ -383,7 +383,7 @@ async function checkPlugin(ctx: ExtensionContext, signal: AbortSignal): Promise<
 // import` - the supported path. Only a strictly newer Pi expiry replaces an
 // existing OpenCode credential; equal/newer on the OpenCode side is de-duped.
 // Provenance (state/oauth-sync.json) records every imported credential id so
-// uninstall can log out only what the bridge created.
+// uninstall can log out only what session-sync created.
 const oauthRecordFile = join(stateDir, "oauth-sync.json");
 
 async function syncOAuthAuth(): Promise<void> {
@@ -486,9 +486,9 @@ function convert(session: string, message: PiText, model: NativeModel): NativeMe
 }
 
 function validateNative(pub: Publication, info: NativeInfo): void {
-	// OpenCode may replace the selected model when the bridge catalogue is offline.
-	if (info.id !== pub.id || info.metadata?.["pi.live-bridge"] !== 1) {
-		throw new Error("The native session is not owned by the Pi Live Bridge. It was not changed.");
+	// OpenCode may replace the selected model when the session-sync catalogue is offline.
+	if (info.id !== pub.id || (info.metadata?.["pi.live-bridge"] !== 1 && info.metadata?.["pi.session-sync"] !== 1)) {
+		throw new Error("The native session is not owned by Pi session-sync. It was not changed.");
 	}
 }
 
@@ -528,7 +528,7 @@ async function seed(pub: Publication, model: NativeModel | undefined, signal: Ab
 	const time = Number.isFinite(created) ? created : Date.now();
 	const info: NativeInfo = {
 		...backup?.info, id, projectID: backup?.info.projectID ?? "pi", title: backup?.info.title ?? `[Pi] ${ctx.sessionManager.getSessionName() || basename(ctx.cwd) || "Session"}`,
-		location: { directory: ctx.cwd }, model, metadata: { ...backup?.info.metadata, "pi.live-bridge": 1, [seedKey]: 2 },
+		location: { directory: ctx.cwd }, model, metadata: { ...backup?.info.metadata, "pi.session-sync": 1, "pi.live-bridge": 1, [seedKey]: 2 },
 		time: { created: time, updated: history.at(-1)?.timestamp ?? time }, permissions, cost: 0, tokens: zeros,
 	};
 	if (snapshot) {
@@ -638,7 +638,7 @@ export default function (pi: ExtensionAPI): void {
 			const parse = (v: string) => v.split(".").slice(0, 3).map((n) => Number.parseInt(n, 10) || 0);
 			const [a, b] = [parse(local), parse(remote)];
 			if (b.some((n, i) => n > a[i] && b.slice(0, i).every((m, j) => m === a[j]))) {
-				ctx.ui.notify(`pi-opencode-bridge ${remote} available (local ${local}). Update with: cd ${repo} && ./install.sh --update`, "info");
+				ctx.ui.notify(`pi-opencode-session-sync ${remote} available (local ${local}). Update with: cd ${repo} && ./install.sh --update`, "info");
 			}
 		} catch { /* no repo / no remote / offline / not a symlink: skip silently */ }
 	}
@@ -880,7 +880,7 @@ export default function (pi: ExtensionAPI): void {
 			const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, (req, res) => {
 				if (!publication) return fail(res, 503, "Pi session is offline");
 				void handle(publication, req, res).catch(() => {
-					if (!res.headersSent && !res.destroyed) fail(res, 500, "Pi could not accept the bridge request");
+					if (!res.headersSent && !res.destroyed) fail(res, 500, "Pi could not accept the session-sync request");
 					else if (!res.writableEnded) res.destroy();
 				});
 			});

@@ -1,6 +1,6 @@
 {
   "name": "pi-opencode-session-sync",
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-alpha.9",
   "description": "Publish live Pi sessions as native OpenCode sessions (ses_pi_*) and forward phone prompts back into Pi.",
   "type": "module",
   "license": "MIT",
@@ -11,14 +11,14 @@
     "extension",
     "plugin"
   ],
-  "main": "./opencode/plugin/pi-live-bridge.js",
+  "main": "./opencode/plugin/pi-session-sync.js",
   "exports": {
-    ".": "./opencode/plugin/pi-live-bridge.js",
-    "./server": "./opencode/plugin/pi-live-bridge.js"
+    ".": "./opencode/plugin/pi-session-sync.js",
+    "./server": "./opencode/plugin/pi-session-sync.js"
   },
   "files": [
-    "pi/extension/opencode-bridge.ts",
-    "opencode/plugin/pi-live-bridge.js",
+    "pi/extension/opencode-session-sync.ts",
+    "opencode/plugin/pi-session-sync.js",
     "tools/",
     "README.md",
     "docs/",
@@ -27,7 +27,7 @@
   ],
   "pi": {
     "extensions": [
-      "./pi/extension/opencode-bridge.ts"
+      "./pi/extension/opencode-session-sync.ts"
     ]
   },
   "peerDependencies": {

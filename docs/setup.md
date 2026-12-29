@@ -15,8 +15,8 @@
    cd ~/code/pi-opencode-session-sync && ./install.sh
    ```
    The installer symlinks:
-   - `pi/extension/opencode-bridge.ts` → `~/.pi/agent/extensions/opencode-bridge.ts`
-   - `opencode/plugin/pi-live-bridge.js` → `~/.config/opencode/plugins/pi-live-bridge.js`
+   - `pi/extension/opencode-session-sync.ts` → `~/.pi/agent/extensions/opencode-session-sync.ts`
+   - `opencode/plugin/pi-session-sync.js` → `~/.config/opencode/plugins/pi-session-sync.js`
    - copies `tools/generate-opencode-config.py` → `~/.config/agents/`
    - creates an empty `$XDG_DATA_HOME/pi-opencode-session-sync/models.json`
      (default `~/.local/share/pi-opencode-session-sync/models.json`)

@@ -61,7 +61,7 @@ async function providerDef(providerID, modelID) {
 }
 
 export default Plugin.define({
-	id: "pi.live-bridge",
+	id: "pi.session-sync",
 	async setup(ctx) {
 		const pending = new Map();
 		await ctx.session.hook("prompt", async (event) => {
@@ -69,7 +69,7 @@ export default Plugin.define({
 			const target = await route(event.sessionID);
 			if (target.phase === "seeding") throw new Error("Pi history is syncing. Wait a moment and send again.");
 			const { text, files, agents, skills } = event.prompt;
-			event.metadata = { ...event.metadata, "pi.live-bridge": {
+			event.metadata = { ...event.metadata, "pi.session-sync": {
 				id: event.messageID, text, hasAttachments: !!(files?.length || agents?.length || skills?.length),
 				writer: event.messageID.startsWith("msg_pi_") && event.metadata?.["pi.sync.writer"] === true,
 			} };
@@ -80,7 +80,7 @@ export default Plugin.define({
 			for (const tool of Object.keys(event.tools)) delete event.tools[tool];
 			const message = event.messages.findLast((entry) => entry.role === "user");
 			pending.delete(event.sessionID);
-			const input = message?.metadata?.["pi.live-bridge"];
+			const input = message?.metadata?.["pi.session-sync"] ?? message?.metadata?.["pi.live-bridge"];
 			if (input) pending.set(event.sessionID, input);
 		});
 		await ctx.session.hook("title", (event) => {
@@ -97,16 +97,16 @@ export default Plugin.define({
 		});
 		await ctx.session.hook("http.request", async (event) => {
 			// Pi sessions now run on a real provider from the plugin registry, so
-			// no dummy baseURL/pi-live-bridge provider is registered. Routing is
+			// no dummy baseURL/pi-session-sync provider is registered. Routing is
 			// keyed solely on the ses_pi_* session id: only those requests are
 			// rewritten to the loopback Pi server; all others pass through.
 			if (!isPiSession(event.sessionID)) return;
-			if (event.kind !== "primary") throw new Error("This Pi bridge only handles chat turns.");
+			if (event.kind !== "primary") throw new Error("This Pi session-sync only handles chat turns.");
 			const target = await route(event.sessionID);
 			const message = pending.get(event.sessionID);
 			pending.delete(event.sessionID);
 			if (!message || !/^msg_[A-Za-z0-9_-]{1,150}$/.test(message.id) || typeof message.text !== "string" || !message.text.trim()) throw new Error("No text prompt to send to Pi.");
-			if (message.hasAttachments) throw new Error("The Pi bridge currently accepts plain text only.");
+			if (message.hasAttachments) throw new Error("Pi session-sync currently accepts plain text only.");
 			const body = {
 				id: message.id, text: message.text, writer: message.writer === true,
 				provider: event.model.providerID === "openai" ? "openai-codex" : event.model.providerID, modelId: event.model.id,

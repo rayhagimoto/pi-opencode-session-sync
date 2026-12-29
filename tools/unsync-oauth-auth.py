@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Reverse the bridge's OAuth import on uninstall.
+"""Reverse the session-sync OAuth import on uninstall.
 
 Reads the provenance record written by the extension
 ($XDG_DATA_HOME/pi-opencode-session-sync/state/oauth-sync.json, or
 $PI_OPENCODE_HOME/state/...) and logs out, via `opencode auth logout`,
-only the credential ids the bridge imported. Credentials the user added
+only the credential ids session-sync imported. Credentials the user added
 themselves (browser login, etc.) are never touched. Always exits 0.
 """
 import json
@@ -37,7 +37,7 @@ def main():
             try:
                 subprocess.run(["opencode", "auth", "logout", integration, credential_id],
                                capture_output=True, timeout=15, check=False)
-                print(f"Logged out bridge-imported credential {credential_id} ({integration})")
+                print(f"Logged out session-sync-imported credential {credential_id} ({integration})")
             except (OSError, subprocess.SubprocessError):
                 pass
     try:

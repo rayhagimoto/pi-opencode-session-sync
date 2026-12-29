@@ -8,11 +8,11 @@ fail=0
 pass() { echo "PASS: $*"; }
 bad() { echo "FAIL: $*"; fail=1; }
 
-node --check "$REPO_DIR/opencode/plugin/pi-live-bridge.js" && pass "node --check plugin" || bad "node --check plugin"
+node --check "$REPO_DIR/opencode/plugin/pi-session-sync.js" && pass "node --check plugin" || bad "node --check plugin"
 bash -n "$REPO_DIR/install.sh" && pass "bash -n install.sh" || bad "bash -n install.sh"
 bash -n "$REPO_DIR/tests/smoke.sh" && pass "bash -n tests/smoke.sh" || bad "bash -n tests/smoke.sh"
 python3 -m json.tool "$REPO_DIR/compat.json" >/dev/null && pass "compat.json parses" || bad "compat.json"
-[ "$(cat "$REPO_DIR/VERSION" | tr -d '[:space:]')" = "$(python3 -c "import json;print(json.load(open('$REPO_DIR/compat.json'))['bridge'])")" ] && pass "VERSION == compat.json bridge" || bad "VERSION/compat mismatch"
+[ "$(cat "$REPO_DIR/VERSION" | tr -d '[:space:]')" = "$(python3 -c "import json;print(json.load(open('$REPO_DIR/compat.json'))['version'])")" ] && pass "VERSION == compat.json version" || bad "VERSION/compat mismatch"
 python3 -m py_compile "$REPO_DIR/tools/generate-opencode-config.py" && pass "py_compile generator" || bad "py_compile generator"
 python3 - "$REPO_DIR" <<'PY' && pass "package.json entries exist" || bad "package.json entries"
 import json, sys, pathlib
@@ -49,19 +49,19 @@ grep -q '"example"' "$TMP/xdg-config/opencode/opencode.jsonc" 2>/dev/null && pas
 SCRATCH="$(mktemp -d)"; trap 'rm -rf "$TMP" "$SCRATCH"' EXIT
 export HOME="$SCRATCH" XDG_DATA_HOME="$SCRATCH/.local/share" PI_CODING_AGENT_DIR="$SCRATCH/.pi/agent" OPENCODE_CONFIG_DIR="$SCRATCH/.config/opencode"
 mkdir -p "$PI_CODING_AGENT_DIR/extensions" "$OPENCODE_CONFIG_DIR/plugins"
-printf 'user-original-pi-extension\n' > "$PI_CODING_AGENT_DIR/extensions/opencode-bridge.ts"
+printf 'user-original-pi-extension\n' > "$PI_CODING_AGENT_DIR/extensions/opencode-session-sync.ts"
 "$REPO_DIR/install.sh" >/dev/null 2>&1 && pass "scratch install" || bad "scratch install"
-[ -L "$PI_CODING_AGENT_DIR/extensions/opencode-bridge.ts" ] && [ -L "$OPENCODE_CONFIG_DIR/plugins/pi-live-bridge.js" ] && pass "scratch symlinks created" || bad "scratch symlinks missing"
+[ -L "$PI_CODING_AGENT_DIR/extensions/opencode-session-sync.ts" ] && [ -L "$OPENCODE_CONFIG_DIR/plugins/pi-session-sync.js" ] && pass "scratch symlinks created" || bad "scratch symlinks missing"
 [ -f "$SCRATCH/.local/share/pi-opencode-session-sync/models.json" ] && pass "scratch registry created" || bad "scratch registry missing"
 [ ! -e "$SCRATCH/.config/agents/shared-models.json" ] && pass "fresh install did not create legacy registry" || bad "legacy registry wrongly created"
 python3 -c "import json; assert json.load(open('$SCRATCH/.local/share/pi-opencode-session-sync/models.json')) == {'providers': {}}" && pass "fresh-install registry is valid empty registry" || bad "fresh-install registry not empty/valid"
 "$REPO_DIR/install.sh" --check >/dev/null 2>&1 && pass "scratch --check passes" || bad "scratch --check failed"
 "$REPO_DIR/install.sh" --uninstall >/dev/null 2>&1 && pass "scratch --uninstall" || bad "scratch --uninstall"
-grep -q 'user-original-pi-extension' "$PI_CODING_AGENT_DIR/extensions/opencode-bridge.ts" 2>/dev/null && pass "uninstall restored .bak backup" || bad "backup not restored"
-[ ! -L "$OPENCODE_CONFIG_DIR/plugins/pi-live-bridge.js" ] && [ ! -e "$OPENCODE_CONFIG_DIR/plugins/pi-live-bridge.js" ] && pass "uninstall removed plugin symlink" || bad "plugin symlink remains"
+grep -q 'user-original-pi-extension' "$PI_CODING_AGENT_DIR/extensions/opencode-session-sync.ts" 2>/dev/null && pass "uninstall restored .bak backup" || bad "backup not restored"
+[ ! -L "$OPENCODE_CONFIG_DIR/plugins/pi-session-sync.js" ] && [ ! -e "$OPENCODE_CONFIG_DIR/plugins/pi-session-sync.js" ] && pass "uninstall removed plugin symlink" || bad "plugin symlink remains"
 [ ! -f "$SCRATCH/.config/agents/generate-opencode-config.py" ] && pass "uninstall removed generator copy" || bad "generator remains"
 [ ! -e "$SCRATCH/.local/share/pi-opencode-session-sync" ] && pass "uninstall removed plugin registry" || bad "registry wrongly kept"
-[ ! -e "$SCRATCH/.pi/opencode-bridge/catalog-backup" ] && pass "uninstall removed catalog snapshots" || bad "catalog snapshots kept"
+[ ! -e "$SCRATCH/.local/share/pi-opencode-session-sync/state/catalog-backup" ] && pass "uninstall removed catalog snapshots" || bad "catalog snapshots kept"
 "$REPO_DIR/install.sh" --uninstall >/dev/null 2>&1 && pass "--uninstall idempotent (second run OK)" || bad "--uninstall not idempotent"
 "$REPO_DIR/install.sh" --check-updates >/dev/null 2>&1 && pass "--check-updates runs (no-remote tolerated)" || bad "--check-updates failed"
 # --- fake opencode shim: config dir discovered from `debug paths`, not defaults ---
@@ -81,8 +81,8 @@ grep -q '"example"' "$SHIM_OC/opencode.jsonc" 2>/dev/null && pass "generator wro
 # (a)+(PI tilde) install.sh with shim: plugin under shim dir, extension under $HOME/custom-pi
 SCRATCH2="$(mktemp -d)"
 env -u OPENCODE_CONFIG_DIR PATH="$SHIM_DIR:$PATH" HOME="$SCRATCH2" XDG_DATA_HOME="$SCRATCH2/.local/share" PI_CODING_AGENT_DIR='~/custom-pi' "$REPO_DIR/install.sh" >/dev/null 2>&1 && pass "shim install" || bad "shim install"
-[ -L "$SHIM_OC/plugins/pi-live-bridge.js" ] && pass "install placed plugin under shim config dir" || bad "install did not use shim config dir"
-[ -L "$SCRATCH2/custom-pi/extensions/opencode-bridge.ts" ] && pass "PI_CODING_AGENT_DIR tilde expanded" || bad "PI_CODING_AGENT_DIR tilde not expanded"
+[ -L "$SHIM_OC/plugins/pi-session-sync.js" ] && pass "install placed plugin under shim config dir" || bad "install did not use shim config dir"
+[ -L "$SCRATCH2/custom-pi/extensions/opencode-session-sync.ts" ] && pass "PI_CODING_AGENT_DIR tilde expanded" || bad "PI_CODING_AGENT_DIR tilde not expanded"
 # (c) shim absent (PATH without opencode) + OPENCODE_CONFIG_DIR set: env fallback still works
 rm -rf "$SHIM_DIR"
 env PATH="/usr/bin:/bin" HOME="$TMP" XDG_DATA_HOME="$TMP/.local/share" OPENCODE_CONFIG_DIR="$CUSTOM_OC_DIR" python3 "$REPO_DIR/tools/generate-opencode-config.py" && pass "generator env fallback without opencode on PATH" || bad "generator env fallback without opencode"

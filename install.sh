@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pi-opencode-bridge installer. Idempotent. Never restarts OpenCode, never runs /reload.
+# pi-opencode-session-sync installer. Idempotent. Never restarts OpenCode, never runs /reload.
 # Source of truth for versions: compat.json (VERSION is kept in sync with it).
 set -euo pipefail
 
@@ -68,13 +68,13 @@ extract_version() { # $1=command output, strip leading 'v' handled by python par
 }
 
 check_versions() {
-  local bridge pi_min oc_min pi_tested oc_tested pi_v oc_v pi_out oc_out
-  bridge="$(python3 -c "import json,sys; print(json.load(open('$REPO_DIR/compat.json'))['bridge'])")"
+  local version pi_min oc_min pi_tested oc_tested pi_v oc_v pi_out oc_out
+  version="$(python3 -c "import json,sys; print(json.load(open('$REPO_DIR/compat.json'))['version'])")"
   pi_min="$(python3 -c "import json; print(json.load(open('$REPO_DIR/compat.json'))['minimum']['pi'])")"
   oc_min="$(python3 -c "import json; print(json.load(open('$REPO_DIR/compat.json'))['minimum']['opencode'])")"
   pi_tested="$(python3 -c "import json; print(','.join(json.load(open('$REPO_DIR/compat.json'))['tested']['pi']))")"
   oc_tested="$(python3 -c "import json; print(','.join(json.load(open('$REPO_DIR/compat.json'))['tested']['opencode']))")"
-  echo "Bridge version (compat.json): $bridge"
+  echo "Session-sync version (compat.json): $version"
   if command -v pi >/dev/null 2>&1; then
     pi_out="$(pi --version 2>&1 || true)"; pi_v="$(extract_version "$pi_out")"
     [ -n "$pi_v" ] || { warn "could not parse pi --version output: $pi_out"; pi_v="0.0.0"; }
@@ -107,11 +107,11 @@ install_link() { # $1=repo source $2=destination
 
 do_check() {
   local fail=0
-  echo "== pi-opencode-bridge --check =="
+  echo "== pi-opencode-session-sync --check =="
   python3 -c "import json; json.load(open('$REPO_DIR/compat.json'))" && echo "PASS: compat.json parses" || { echo "FAIL: compat.json"; fail=1; }
   local v; v="$(cat "$REPO_DIR/VERSION" | tr -d '[:space:]')"
-  [ "$v" = "$(python3 -c "import json; print(json.load(open('$REPO_DIR/compat.json'))['bridge'])")" ] && echo "PASS: VERSION matches compat.json ($v)" || { echo "FAIL: VERSION ($v) != compat.json bridge"; fail=1; }
-  for pair in "$REPO_DIR/pi/extension/opencode-bridge.ts:$PI_DIR/extensions/opencode-bridge.ts" "$REPO_DIR/opencode/plugin/pi-live-bridge.js:$OC_DIR/plugins/pi-live-bridge.js"; do
+  [ "$v" = "$(python3 -c "import json; print(json.load(open('$REPO_DIR/compat.json'))['version'])")" ] && echo "PASS: VERSION matches compat.json ($v)" || { echo "FAIL: VERSION ($v) != compat.json version"; fail=1; }
+  for pair in "$REPO_DIR/pi/extension/opencode-session-sync.ts:$PI_DIR/extensions/opencode-session-sync.ts" "$REPO_DIR/opencode/plugin/pi-session-sync.js:$OC_DIR/plugins/pi-session-sync.js"; do
     local src="${pair%%:*}" dst="${pair#*:}"
     if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ] && [ -e "$dst" ]; then echo "PASS: $dst -> repo"; else echo "FAIL: $dst is not a symlink to $src"; fail=1; fi
   done
@@ -127,8 +127,8 @@ do_install() {
   [ -f "$REPO_DIR/compat.json" ] || fail "compat.json not found in $REPO_DIR"
   check_versions
 
-  install_link "$REPO_DIR/pi/extension/opencode-bridge.ts" "$PI_DIR/extensions/opencode-bridge.ts"
-  install_link "$REPO_DIR/opencode/plugin/pi-live-bridge.js" "$OC_DIR/plugins/pi-live-bridge.js"
+  install_link "$REPO_DIR/pi/extension/opencode-session-sync.ts" "$PI_DIR/extensions/opencode-session-sync.ts"
+  install_link "$REPO_DIR/opencode/plugin/pi-session-sync.js" "$OC_DIR/plugins/pi-session-sync.js"
 
   # Generator lives in the repo ($REPO_DIR/tools/); no separate copy is installed.
   # Migrate a legacy registry only when the new path is absent; move (not copy),
@@ -219,8 +219,8 @@ remove_link_restore_backup() { # $1=repo source $2=destination
 do_uninstall() {
   local purge=0
   [ "${2:-}" = "--purge" ] && purge=1
-  remove_link_restore_backup "$REPO_DIR/pi/extension/opencode-bridge.ts" "$PI_DIR/extensions/opencode-bridge.ts"
-  remove_link_restore_backup "$REPO_DIR/opencode/plugin/pi-live-bridge.js" "$OC_DIR/plugins/pi-live-bridge.js"
+  remove_link_restore_backup "$REPO_DIR/pi/extension/opencode-session-sync.ts" "$PI_DIR/extensions/opencode-session-sync.ts"
+  remove_link_restore_backup "$REPO_DIR/opencode/plugin/pi-session-sync.js" "$OC_DIR/plugins/pi-session-sync.js"
   if [ -f "$REPO_DIR/tools/unsync-oauth-auth.py" ] && [ -f "$REGISTRY_DIR/state/oauth-sync.json" ]; then
     python3 "$REPO_DIR/tools/unsync-oauth-auth.py" || echo "WARNING: OAuth unsync failed; see tools/unsync-oauth-auth.py"
   else echo "OK: no OAuth sync provenance to reverse"; fi
