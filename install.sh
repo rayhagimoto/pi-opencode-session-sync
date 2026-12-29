@@ -231,6 +231,9 @@ do_uninstall() {
   [ "${2:-}" = "--purge" ] && purge=1
   remove_link_restore_backup "$REPO_DIR/pi/extension/opencode-bridge.ts" "$PI_DIR/extensions/opencode-bridge.ts"
   remove_link_restore_backup "$REPO_DIR/opencode/plugin/pi-live-bridge.js" "$OC_DIR/plugins/pi-live-bridge.js"
+  if [ -f "$REPO_DIR/tools/unsync-oauth-auth.py" ] && [ -f "$HOME/.pi/opencode-bridge/oauth-sync.json" ]; then
+    python3 "$REPO_DIR/tools/unsync-oauth-auth.py" || echo "WARNING: OAuth unsync failed; see tools/unsync-oauth-auth.py"
+  else echo "OK: no OAuth sync provenance to reverse"; fi
   if [ -f "$AGENTS_DIR/generate-opencode-config.py" ]; then
     rm -f "$AGENTS_DIR/generate-opencode-config.py"; echo "Removed $AGENTS_DIR/generate-opencode-config.py"
   else echo "OK: generator already absent"; fi

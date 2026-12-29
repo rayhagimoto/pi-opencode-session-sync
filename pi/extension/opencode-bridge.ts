@@ -338,6 +338,57 @@ async function checkPlugin(ctx: ExtensionContext, signal: AbortSignal): Promise<
 	}
 }
 
+function oauthEntry(value: unknown): Json | undefined {
+	return object(value) && value.type === "oauth" && typeof value.access === "string" && !!value.access
+		&& typeof value.refresh === "string" && !!value.refresh && typeof value.expires === "number" ? value : undefined;
+}
+
+// Provenance for reversibility: records, per provider, which sides the bridge
+// *created* (side lacked an entry) and the expiry it last wrote there.
+// tools/unsync-oauth-auth.py uses this on uninstall to delete only entries
+// the bridge created and that have not been refreshed since.
+const oauthRecordFile = join(stateDir, "oauth-sync.json");
+
+async function syncOAuthAuth(): Promise<void> {
+	// Bidirectional: Pi and OpenCode store OAuth entries in the same shape
+	// ({type, access, refresh, expires(ms), accountId}), so the newer login
+	// wins on either side and the other side is topped up - no second browser
+	// login. Equal expiry = already in sync (de-duped, no write). Best-effort.
+	try {
+		const piPath = join(getAgentDir(), "auth.json");
+		const ocPath = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "auth.json");
+		const load = async (path: string): Promise<Json> => {
+			try { const parsed = JSON.parse(await readFile(path, "utf8")); return object(parsed) ? parsed : {}; } catch { return {}; }
+		};
+		const piAuth = await load(piPath);
+		const ocAuth = await load(ocPath);
+		let record: Json = {};
+		try { const parsed = JSON.parse(await readFile(oauthRecordFile, "utf8")); if (object(parsed)) record = parsed; } catch { /* first sync */ }
+		let piChanged = false, ocChanged = false, recordChanged = false;
+		for (const provider of ["openai-codex", "anthropic"]) {
+			const piEntry = oauthEntry(piAuth[provider]);
+			const ocEntry = oauthEntry(ocAuth[provider]);
+			if (!piEntry && !ocEntry) continue;
+			const winner = piEntry && (!ocEntry || piEntry.expires > ocEntry.expires) ? piEntry
+				: ocEntry && (!piEntry || ocEntry.expires > piEntry.expires) ? ocEntry : undefined;
+			if (!winner) continue; // tied / both absent: already de-duped
+			const toOc = winner === piEntry;
+			const loser = toOc ? ocEntry : piEntry;
+			const loserAuth = toOc ? ocAuth : piAuth;
+			loserAuth[provider] = Object.fromEntries(["type", "access", "refresh", "expires", "accountId"].filter((k) => k in winner).map((k) => [k, winner[k]]));
+			if (toOc) ocChanged = true; else piChanged = true;
+			const prev = object(record[provider]) ? record[provider] as Json : {};
+			const created = object(prev.created) ? { ...(prev.created as Json) } : {};
+			if (!loser) created[toOc ? "opencode" : "pi"] = true; // only bridge-created sides are removable on uninstall
+			const next = { created, expires: winner.expires };
+			if (JSON.stringify(next) !== JSON.stringify(prev)) { record[provider] = next; recordChanged = true; }
+		}
+		if (piChanged) await atomicJson(piPath, piAuth);
+		if (ocChanged) await atomicJson(ocPath, ocAuth);
+		if (recordChanged) { await mkdir(stateDir, { recursive: true, mode: 0o700 }); await atomicJson(oauthRecordFile, record); }
+	} catch { /* publish continues; the model gate reports if OpenCode still lacks it */ }
+}
+
 async function checkModel(ctx: ExtensionContext, model: NativeModel, signal: AbortSignal): Promise<void> {
 	const query = new URLSearchParams({ "location[directory]": ctx.cwd });
 	for (let i = 0; i < 6; i++) {
@@ -821,9 +872,10 @@ export default function (pi: ExtensionAPI): void {
 			const piOnly = ctx.model && registered(registry, ctx.model) && registry.providers[ctx.model.provider].piOnly === true;
 			const model = ctx.model && !piOnly ? nativeModel(ctx.model) : undefined;
 			if (model) {
+				await syncOAuthAuth(); // top up the side holding the older/absent Codex/Claude login
 				try { await checkModel(ctx, model, signal); }
 				catch {
-					throw new Error(`OpenCode does not list ${model.providerID}/${model.id} yet. Authenticate it in OpenCode first (e.g. \`opencode auth login\` for that provider), or select a shared-registry model with /model.`);
+					throw new Error(`OpenCode does not list ${model.providerID}/${model.id} yet. Log in on either side (e.g. \`opencode auth login\` or Pi \`/login\`) and send another message - the bridge syncs it both ways.`);
 				}
 			}
 			const snapshot = await seed(publication, model, signal);
