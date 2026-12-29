@@ -101,8 +101,9 @@ function registered(registry: Registry, model: PiModelKey): boolean {
 	return Array.isArray(models) && models.some((item) => object(item) && item.id === model.id);
 }
 
+// Pi's built-in Codex provider is OpenCode's "openai" integration.
 function nativeModel(model: PiModelKey): NativeModel {
-	return { providerID: model.provider, id: model.id };
+	return { providerID: model.provider === "openai-codex" ? "openai" : model.provider, id: model.id };
 }
 
 const catalogBackupDir = join(stateDir, "catalog-backup");
@@ -376,54 +377,44 @@ async function checkPlugin(ctx: ExtensionContext, signal: AbortSignal): Promise<
 	}
 }
 
-function oauthEntry(value: unknown): Json | undefined {
-	return object(value) && value.type === "oauth" && typeof value.access === "string" && !!value.access
-		&& typeof value.refresh === "string" && !!value.refresh && typeof value.expires === "number" ? value : undefined;
-}
-
-// Provenance for reversibility: records, per provider, which sides the bridge
-// *created* (side lacked an entry) and the expiry it last wrote there.
-// tools/unsync-oauth-auth.py uses this on uninstall to delete only entries
-// the bridge created and that have not been refreshed since.
+// OpenCode 2.7 stores credentials in its SQLite DB, not auth.json (the legacy
+// file is only imported during the one-time DB migration). So sync Pi's Codex
+// OAuth login by importing it as an OpenCode credential via `opencode auth
+// import` - the supported path. Only a strictly newer Pi expiry replaces an
+// existing OpenCode credential; equal/newer on the OpenCode side is de-duped.
+// Provenance (state/oauth-sync.json) records every imported credential id so
+// uninstall can log out only what the bridge created.
 const oauthRecordFile = join(stateDir, "oauth-sync.json");
 
 async function syncOAuthAuth(): Promise<void> {
-	// Bidirectional: Pi and OpenCode store OAuth entries in the same shape
-	// ({type, access, refresh, expires(ms), accountId}), so the newer login
-	// wins on either side and the other side is topped up - no second browser
-	// login. Equal expiry = already in sync (de-duped, no write). Best-effort.
 	try {
-		const piPath = join(getAgentDir(), "auth.json");
-		const ocPath = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "auth.json");
-		const load = async (path: string): Promise<Json> => {
-			try { const parsed = JSON.parse(await readFile(path, "utf8")); return object(parsed) ? parsed : {}; } catch { return {}; }
-		};
-		const piAuth = await load(piPath);
-		const ocAuth = await load(ocPath);
+		const piAuth = JSON.parse(await readFile(join(getAgentDir(), "auth.json"), "utf8")) as Json;
+		const entry = piAuth["openai-codex"];
+		if (!object(entry) || entry.type !== "oauth" || typeof entry.access !== "string" || !entry.access
+			|| typeof entry.refresh !== "string" || !entry.refresh || typeof entry.expires !== "number") return;
+		try {
+			const { stdout } = await run("opencode", ["auth", "export", "openai"], { timeout: 10_000, maxBuffer: 128_000 });
+			const existing = JSON.parse(stdout) as unknown[];
+			if (Array.isArray(existing) && existing.some((e) => object(e) && object(e.value) && typeof e.value.expires === "number" && e.value.expires >= entry.expires)) return;
+		} catch { /* no exportable credential yet: import below */ }
+		const id = `cred_pi_sync_openai_${entry.expires}`;
+		const payload = [{ id, integrationID: "openai", label: "pi-sync", active: true,
+			value: { type: "oauth", methodID: "chatgpt-token-sharing", refresh: entry.refresh, access: entry.access, expires: entry.expires,
+				...(typeof entry.accountId === "string" ? { metadata: { accountId: entry.accountId } } : {}) } }];
+		const dir = await mkdtemp(join(tmpdir(), "pi-opencode-auth-"));
+		try {
+			const file = join(dir, "credentials.json");
+			await writeFile(file, JSON.stringify(payload), { mode: 0o600 });
+			await run("opencode", ["auth", "import", file], { timeout: 15_000, maxBuffer: 16_000 });
+		} finally { await rm(dir, { recursive: true, force: true }); }
 		let record: Json = {};
-		try { const parsed = JSON.parse(await readFile(oauthRecordFile, "utf8")); if (object(parsed)) record = parsed; } catch { /* first sync */ }
-		let piChanged = false, ocChanged = false, recordChanged = false;
-		for (const provider of ["openai-codex", "anthropic"]) {
-			const piEntry = oauthEntry(piAuth[provider]);
-			const ocEntry = oauthEntry(ocAuth[provider]);
-			if (!piEntry && !ocEntry) continue;
-			const winner = piEntry && (!ocEntry || piEntry.expires > ocEntry.expires) ? piEntry
-				: ocEntry && (!piEntry || ocEntry.expires > piEntry.expires) ? ocEntry : undefined;
-			if (!winner) continue; // tied / both absent: already de-duped
-			const toOc = winner === piEntry;
-			const loser = toOc ? ocEntry : piEntry;
-			const loserAuth = toOc ? ocAuth : piAuth;
-			loserAuth[provider] = Object.fromEntries(["type", "access", "refresh", "expires", "accountId"].filter((k) => k in winner).map((k) => [k, winner[k]]));
-			if (toOc) ocChanged = true; else piChanged = true;
-			const prev = object(record[provider]) ? record[provider] as Json : {};
-			const created = object(prev.created) ? { ...(prev.created as Json) } : {};
-			if (!loser) created[toOc ? "opencode" : "pi"] = true; // only bridge-created sides are removable on uninstall
-			const next = { created, expires: winner.expires };
-			if (JSON.stringify(next) !== JSON.stringify(prev)) { record[provider] = next; recordChanged = true; }
-		}
-		if (piChanged) await atomicJson(piPath, piAuth);
-		if (ocChanged) await atomicJson(ocPath, ocAuth);
-		if (recordChanged) { await mkdir(stateDir, { recursive: true, mode: 0o700 }); await atomicJson(oauthRecordFile, record); }
+		try { const parsed = JSON.parse(await readFile(oauthRecordFile, "utf8")); if (object(parsed)) record = parsed; } catch { /* first import */ }
+		const prior = object(record["openai-codex"]) ? record["openai-codex"] as Json : {};
+		const ids = Array.isArray(prior.createdIds) ? [...prior.createdIds as string[]] : [];
+		if (!ids.includes(id)) ids.push(id);
+		record["openai-codex"] = { createdIds: ids, expires: entry.expires };
+		await mkdir(stateDir, { recursive: true, mode: 0o700 });
+		await atomicJson(oauthRecordFile, record);
 	} catch { /* publish continues; the model gate reports if OpenCode still lacks it */ }
 }
 

@@ -42,14 +42,16 @@ async function route(id) {
 // provider, providerDef is omitted and only provider+modelId are forwarded.
 let registryCache;
 async function providerDef(providerID, modelID) {
+	// OpenCode's "openai" integration is Pi's "openai-codex" provider.
+	const piProviderID = providerID === "openai" ? "openai-codex" : providerID;
 	try {
 		if (!registryCache) registryCache = JSON.parse(await readFile(registryPath, "utf8"));
-		const provider = registryCache?.providers?.[providerID];
+		const provider = registryCache?.providers?.[piProviderID];
 		if (!provider) return undefined;
 		const model = provider.models?.find((m) => m.id === modelID || m.wireId === modelID);
 		if (!model) return undefined;
 		return {
-			provider: providerID, modelID, wireId: model.wireId ?? model.id,
+			provider: piProviderID, modelID, wireId: model.wireId ?? model.id,
 			baseUrl: provider.baseUrl, api: provider.api ?? "openai-completions",
 			apiKey: provider.apiKey, authHeader: provider.authHeader ?? false,
 			compat: provider.compat, contextWindow: model.contextWindow,
@@ -107,7 +109,7 @@ export default Plugin.define({
 			if (message.hasAttachments) throw new Error("The Pi bridge currently accepts plain text only.");
 			const body = {
 				id: message.id, text: message.text, writer: message.writer === true,
-				provider: event.model.providerID, modelId: event.model.id,
+				provider: event.model.providerID === "openai" ? "openai-codex" : event.model.providerID, modelId: event.model.id,
 			};
 			const def = await providerDef(event.model.providerID, event.model.id);
 			if (def) body.providerDef = def;
