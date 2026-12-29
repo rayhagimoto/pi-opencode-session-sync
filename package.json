@@ -1,6 +1,6 @@
 {
   "name": "pi-opencode-session-sync",
-  "version": "0.1.0-alpha.11",
+  "version": "0.1.0-alpha.12",
   "description": "Publish live Pi sessions as native OpenCode sessions (ses_pi_*) and forward phone prompts back into Pi.",
   "type": "module",
   "license": "MIT",

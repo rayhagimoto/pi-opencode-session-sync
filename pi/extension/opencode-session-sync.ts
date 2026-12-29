@@ -195,6 +195,7 @@ type Turn = {
 	prompt: string;
 	started: boolean;
 	model: string;
+	modelNotice?: string;
 	response: ServerResponse;
 	ping: ReturnType<typeof setInterval>;
 	admission: ReturnType<typeof setTimeout>;
@@ -776,6 +777,7 @@ export default function (pi: ExtensionAPI): void {
 		if (publication.claimed.has(input.id)) return fail(res, 409, "This prompt was already delivered to Pi. Check its transcript before resending.");
 
 		const ctx = publication.context;
+		let modelNotice: string | undefined;
 		if (input.model && (ctx.model?.provider !== input.model.provider || ctx.model.id !== input.model.id)) {
 			publication.selecting = true;
 			let switched = false;
@@ -785,7 +787,10 @@ export default function (pi: ExtensionAPI): void {
 			} catch { /* Keep the current model and still handle the prompt. */ }
 			finally { publication.selecting = false; }
 			if (live !== publication) return fail(res, 503, "Pi session is offline");
-			if (!switched) ctx.ui.notify("The OpenCode model is unavailable in this Pi session; keeping the current model.", "warning");
+			if (!switched) {
+				modelNotice = `⚠️ ${input.model.provider}/${input.model.id} is unavailable in Pi — answering with ${ctx.model?.provider}/${ctx.model?.id} instead.`;
+				ctx.ui.notify("The OpenCode model is unavailable in this Pi session; keeping the current model.", "warning");
+			}
 			if (!ctx.isIdle() || ctx.hasPendingMessages()) return fail(res, 409, "Pi is busy. Try again when the current turn finishes.");
 		}
 
@@ -793,7 +798,7 @@ export default function (pi: ExtensionAPI): void {
 		publication.claimed.add(input.id);
 		stream(res);
 		const turn: Turn = {
-			id: input.id, prompt: input.text.trim(), started: false, model: ctx.model?.id ?? "", response: res,
+			id: input.id, prompt: input.text.trim(), started: false, model: ctx.model?.id ?? "", modelNotice, response: res,
 			ping: setInterval(() => { if (!res.destroyed) res.write(": waiting for Pi\n\n"); }, 10_000),
 			admission: setTimeout(() => {
 				if (!turn.started) finish(publication, turn, { text: "Pi did not start this prompt. Check the Pi terminal before resending.", error: true });
@@ -840,7 +845,7 @@ export default function (pi: ExtensionAPI): void {
 			const reply = settled.findLast((group) => group.phone === turn.id)?.reply;
 			finish(publication, turn, aborted || !reply
 				? { text: aborted ? "Pi interrupted this turn." : "Pi did not return a text reply. Check the Pi terminal.", error: true }
-				: { text: reply.text });
+				: { text: turn.modelNotice ? `${turn.modelNotice}\n\n${reply.text}` : reply.text });
 			// The native model runner writes its assistant response after the loopback reply.
 			if (!aborted) void delay(350, undefined, { signal: publication.controller.signal }).then(() => scheduleSync(publication)).catch(() => {});
 		}
