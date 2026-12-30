@@ -8,7 +8,7 @@ $XDG_CONFIG_HOME/opencode, then ~/.config/opencode.
 Only the top-level "providers" key is rewritten. All other top-level keys
 ("model", "$schema", "mcp", ...) are preserved verbatim (values and relative
 order). Providers with piOnly:true or target != "opencode.jsonc" (default)
-are skipped (e.g. omlx lives in opencode.json, qwen4-local is Pi-only).
+are skipped.
 Idempotent: output is deterministic (registry order, indent=2, trailing
 newline); re-running on its own output is a no-op.
 
